@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bomberman Battle 💣</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Comic Sans MS', cursive, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            color: white;
+        }
+
+        #container {
+            text-align: center;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            max-width: 90vw;
+        }
+
+        h1 {
+            margin-bottom: 20px;
+            font-size: 2.5em;
+            text-shadow: 3px 3px 6px rgba(0, 0, 0, 0.3);
+        }
+
+        #menu {
+            margin-bottom: 20px;
+        }
+
+        .button {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            border: none;
+            padding: 15px 30px;
+            margin: 10px;
+            border-radius: 50px;
+            color: white;
+            font-size: 1.1em;
+            font-weight: bold;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        .button:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .button:active:not(:disabled) {
+            transform: translateY(0);
+        }
+
+        .button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        input {
+            padding: 12px 20px;
+            border-radius: 25px;
+            border: none;
+            margin: 10px;
+            font-size: 1em;
+            text-align: center;
+            background: rgba(255, 255, 255, 0.9);
+        }
+
+        #gameCanvas {
+            border: 4px solid white;
+            border-radius: 10px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            display: none;
+            background: #2d3748;
+        }
+
+        #status {
+            margin: 15px 0;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            font-size: 1.1em;
+            min-height: 30px;
+        }
+
+        #roomCode {
+            background: rgba(255, 255, 255, 0.3);
+            padding: 15px;
+            border-radius: 10px;
+            margin: 10px 0;
+            font-size: 1.5em;
+            font-weight: bold;
+            letter-spacing: 3px;
+        }
+
+        .controls {
+            margin-top: 20px;
+            font-size: 0.9em;
+            background: rgba(255, 255, 255, 0.2);
+            padding: 15px;
+            border-radius: 10px;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        #gameInfo {
+            display: none;
+            margin-top: 15px;
+            font-size: 1.2em;
+            font-weight: bold;
+        }
+
+        .player-indicator {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            margin: 0 5px;
+            vertical-align: middle;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <h1>💣 Bomberman Battle 💣</h1>
+        
+        <div id="status">Ready to play! <br><small style="font-size: 0.8em;">Open in 2 tabs/windows to test</small></div>
+        
+        <div id="menu">
+            <div id="roomCode" class="hidden"></div>
+            <button class="button" id="createBtn">Create Game</button>
+            <div id="joinSection">
+                <input type="text" id="roomInput" placeholder="Enter code" maxlength="6">
+                <button class="button" id="joinBtn">Join Game</button>
+            </div>
+        </div>
+
+        <canvas id="gameCanvas" width="650" height="650"></canvas>
+        
+        <div id="gameInfo" class="hidden">
+            <div>
+                <span class="player-indicator" style="background: #FF6B6B;"></span> 
+                <span id="player1Label">You</span>
+                <span style="margin: 0 20px;">VS</span>
+                <span class="player-indicator" style="background: #4ECDC4;"></span> 
+                <span id="player2Label">Friend</span>
+            </div>
+        </div>
+
+        <div class="controls hidden" id="controls">
+            <strong>Controls:</strong> Arrow Keys to move • Spacebar to drop bomb • R to restart
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const status = document.getElementById('status');
+        const roomCodeDiv = document.getElementById('roomCode');
+        const createBtn = document.getElementById('createBtn');
+        const joinBtn = document.getElementById('joinBtn');
+        const roomInput = document.getElementById('roomInput');
+        const menu = document.getElementById('menu');
+        const controls = document.getElementById('controls');
+        const gameInfo = document.getElementById('gameInfo');
+
+        // Game constants
+        const GRID_SIZE = 13;
+        const CELL_SIZE = 50;
+        const PLAYER_SIZE = 35;
+        const BOMB_SIZE = 30;
+        const BOMB_TIMER = 2500;
+        const EXPLOSION_DURATION = 500;
+        const EXPLOSION_RANGE = 2;
+        const SYNC_INTERVAL = 100;
+
+        // Game state
+        let myRoomCode = null;
+        let myPlayerId = null;
+        let gameStarted = false;
+        let syncInterval = null;
+        
+        const gameState = {
+            players: {
+                1: { x: 1.5, y: 1.5, color: '#FF6B6B', alive: true },
+                2: { x: 11.5, y: 11.5, color: '#4ECDC4', alive: true }
+            },
+            bombs: [],
+            explosions: [],
+            blocks: [],
+            winner: null,
+            lastUpdate: Date.now()
+        };
+
+        const keys = {};
+
+        function generateRoomCode() {
+            return Math.random().toString(36).substr(2, 6).toUpperCase();
+        }
+
+        function generateBlocks() {
+            const blocks = [];
+            const safeZones = [
+                {x: 1, y: 1}, {x: 2, y: 1}, {x: 1, y: 2},
+                {x: 11, y: 11}, {x: 10, y: 11}, {x: 11, y: 10}
+            ];
+
+            for (let x = 0; x < GRID_SIZE; x++) {
+                for (let y = 0; y < GRID_SIZE; y++) {
+                    if (x % 2 === 0 && y % 2 === 0) {
+                        blocks.push({ x, y, type: 'wall' });
+                    } else if (Math.random() < 0.4) {
+                        const isSafe = safeZones.some(sz => sz.x === x && sz.y === y);
+                        if (!isSafe) {
+                            blocks.push({ x, y, type: 'destructible' });
+                        }
+                    }
+                }
+            }
+            return blocks;
+        }
+
+        createBtn.addEventListener('click', () => {
+            myRoomCode = generateRoomCode();
+            myPlayerId = 1;
+            
+            gameState.blocks = generateBlocks();
+            
+            const roomData = {
+                host: myPlayerId,
+                playerCount: 1,
+                state: gameState,
+                created: Date.now()
+            };
+            
+            localStorage.setItem(`room_${myRoomCode}`, JSON.stringify(roomData));
+            
+            roomCodeDiv.innerHTML = `<div>Share this code:</div><div style="font-size: 2em; margin-top: 10px;">${myRoomCode}</div>`;
+            roomCodeDiv.classList.remove('hidden');
+            status.textContent = 'Waiting for friend to join...';
+            createBtn.disabled = true;
+            joinBtn.disabled = true;
+            roomInput.disabled = true;
+            
+            checkForOpponent();
+        });
+
+        joinBtn.addEventListener('click', () => {
+            const code = roomInput.value.trim().toUpperCase();
+            if (code.length < 4) {
+                status.textContent = 'Please enter a valid code';
+                return;
+            }
+            
+            const roomDataStr = localStorage.getItem(`room_${code}`);
+            if (!roomDataStr) {
+                status.textContent = 'Room not found. Check the code!';
+                return;
+            }
+            
+            const roomData = JSON.parse(roomDataStr);
+            if (roomData.playerCount >= 2) {
+                status.textContent = 'Room is full!';
+                return;
+            }
+            
+            myRoomCode = code;
+            myPlayerId = 2;
+            
+            roomData.playerCount = 2;
+            localStorage.setItem(`room_${code}`, JSON.stringify(roomData));
+            
+            status.textContent = 'Joined! Starting game...';
+            createBtn.disabled = true;
+            joinBtn.disabled = true;
+            roomInput.disabled = true;
+            
+            setTimeout(() => startGame(), 500);
+        });
+
+        function checkForOpponent() {
+            if (!myRoomCode || myPlayerId !== 1) return;
+            
+            const roomDataStr = localStorage.getItem(`room_${myRoomCode}`);
+            if (roomDataStr) {
+                const roomData = JSON.parse(roomDataStr);
+                if (roomData.playerCount === 2) {
+                    status.textContent = 'Friend joined! Starting game...';
+                    setTimeout(() => startGame(), 500);
+                    return;
+                }
+            }
+            setTimeout(checkForOpponent, 500);
+        }
+
+        function startGame() {
+            gameStarted = true;
+            canvas.style.display = 'block';
+            menu.classList.add('hidden');
+            controls.classList.remove('hidden');
+            gameInfo.classList.remove('hidden');
+            
+            if (myPlayerId === 1) {
+                document.getElementById('player1Label').textContent = 'You';
+                document.getElementById('player2Label').textContent = 'Friend';
+            } else {
+                document.getElementById('player1Label').textContent = 'Friend';
+                document.getElementById('player2Label').textContent = 'You';
+            }
+            
+            syncInterval = setInterval(syncGameState, SYNC_INTERVAL);
+            gameLoop();
+        }
+
+        function syncGameState() {
+            if (!myRoomCode || !gameStarted) return;
+            
+            const roomDataStr = localStorage.getItem(`room_${myRoomCode}`);
+            if (!roomDataStr) return;
+            
+            const roomData = JSON.parse(roomDataStr);
+            
+            if (myPlayerId === 1) {
+                roomData.state = gameState;
+                roomData.state.lastUpdate = Date.now();
+                localStorage.setItem(`room_${myRoomCode}`, JSON.stringify(roomData));
+            } else {
+                if (roomData.state && roomData.state.lastUpdate > gameState.lastUpdate) {
+                    Object.assign(gameState, roomData.state);
+                }
+            }
+        }
+
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            
+            if (e.key === ' ' && gameStarted) {
+                e.preventDefault();
+                placeBomb();
+            }
+            
+            if (e.key === 'r' && gameState.winner !== null) {
+                resetGame();
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        function canMove(x, y) {
+            // Check boundaries
+            if (x < 0.5 || x >= GRID_SIZE - 0.5 || y < 0.5 || y >= GRID_SIZE - 0.5) return false;
+            
+            // Check all four corners of the player's bounding box
+            const offset = 0.3; // Player radius for collision
+            const corners = [
+                {x: x - offset, y: y - offset}, // top-left
+                {x: x + offset, y: y - offset}, // top-right
+                {x: x - offset, y: y + offset}, // bottom-left
+                {x: x + offset, y: y + offset}  // bottom-right
+            ];
+            
+            // Check if any corner is in a block
+            for (const corner of corners) {
+                const gridX = Math.floor(corner.x);
+                const gridY = Math.floor(corner.y);
+                
+                if (gameState.blocks.some(b => b.x === gridX && b.y === gridY)) {
+                    return false;
+                }
+            }
+            
+            return true;
+        }
+
+        function updatePlayer() {
+            if (!gameStarted || !gameState.players[myPlayerId].alive || gameState.winner) return;
+
+            const player = gameState.players[myPlayerId];
+            const speed = 0.15;
+
+            if (keys['ArrowUp'] && canMove(player.x, player.y - speed)) {
+                player.y -= speed;
+            }
+            if (keys['ArrowDown'] && canMove(player.x, player.y + speed)) {
+                player.y += speed;
+            }
+            if (keys['ArrowLeft'] && canMove(player.x - speed, player.y)) {
+                player.x -= speed;
+            }
+            if (keys['ArrowRight'] && canMove(player.x + speed, player.y)) {
+                player.x += speed;
+            }
+        }
+
+        function placeBomb() {
+            const player = gameState.players[myPlayerId];
+            if (!player.alive) return;
+
+            const bombX = Math.floor(player.x);
+            const bombY = Math.floor(player.y);
+
+            // Check if bomb already exists at this position
+            const bombExists = gameState.bombs.some(b => 
+                Math.floor(b.x) === bombX && Math.floor(b.y) === bombY
+            );
+            
+            if (bombExists) {
+                return;
+            }
+
+            const bomb = {
+                x: bombX,
+                y: bombY,
+                placedBy: myPlayerId,
+                timer: Date.now() + BOMB_TIMER
+            };
+
+            gameState.bombs.push(bomb);
+        }
+
+        function updateBombs() {
+            if (myPlayerId !== 1) return;
+            
+            const now = Date.now();
+            gameState.bombs = gameState.bombs.filter(bomb => {
+                if (now >= bomb.timer) {
+                    explode(bomb.x, bomb.y);
+                    return false;
+                }
+                return true;
+            });
+        }
+
+        function explode(x, y) {
+            const explosion = {
+                cells: [{x, y}],
+                timer: Date.now() + EXPLOSION_DURATION
+            };
+
+            const directions = [
+                {dx: 1, dy: 0}, {dx: -1, dy: 0},
+                {dx: 0, dy: 1}, {dx: 0, dy: -1}
+            ];
+
+            for (const dir of directions) {
+                for (let i = 1; i <= EXPLOSION_RANGE; i++) {
+                    const nx = x + dir.dx * i;
+                    const ny = y + dir.dy * i;
+
+                    if (nx < 0 || nx >= GRID_SIZE || ny < 0 || ny >= GRID_SIZE) break;
+
+                    const wall = gameState.blocks.find(b => b.x === nx && b.y === ny && b.type === 'wall');
+                    if (wall) break;
+
+                    const destructible = gameState.blocks.find(b => b.x === nx && b.y === ny && b.type === 'destructible');
+                    if (destructible) {
+                        explosion.cells.push({x: nx, y: ny});
+                        gameState.blocks = gameState.blocks.filter(b => !(b.x === nx && b.y === ny));
+                        break;
+                    }
+
+                    explosion.cells.push({x: nx, y: ny});
+                }
+            }
+
+            gameState.explosions.push(explosion);
+
+            for (const playerId in gameState.players) {
+                const player = gameState.players[playerId];
+                if (player.alive) {
+                    const px = Math.floor(player.x);
+                    const py = Math.floor(player.y);
+                    
+                    if (explosion.cells.some(cell => cell.x === px && cell.y === py)) {
+                        player.alive = false;
+                        checkWinner();
+                    }
+                }
+            }
+        }
+
+        function updateExplosions() {
+            if (myPlayerId !== 1) return;
+            
+            const now = Date.now();
+            gameState.explosions = gameState.explosions.filter(exp => now < exp.timer);
+        }
+
+        function checkWinner() {
+            const alivePlayers = Object.entries(gameState.players)
+                .filter(([id, player]) => player.alive);
+            
+            if (alivePlayers.length === 1) {
+                gameState.winner = parseInt(alivePlayers[0][0]);
+            } else if (alivePlayers.length === 0) {
+                gameState.winner = 0;
+            }
+        }
+
+        function resetGame() {
+            gameState.players[1] = { x: 1.5, y: 1.5, color: '#FF6B6B', alive: true };
+            gameState.players[2] = { x: 11.5, y: 11.5, color: '#4ECDC4', alive: true };
+            gameState.bombs = [];
+            gameState.explosions = [];
+            gameState.winner = null;
+            
+            if (myPlayerId === 1) {
+                gameState.blocks = generateBlocks();
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = '#2d3748';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            gameState.blocks.forEach(block => {
+                if (block.type === 'wall') {
+                    ctx.fillStyle = '#4a5568';
+                } else {
+                    ctx.fillStyle = '#cbd5e0';
+                }
+                ctx.fillRect(block.x * CELL_SIZE, block.y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+                ctx.strokeStyle = '#2d3748';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(block.x * CELL_SIZE, block.y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+            });
+
+            gameState.explosions.forEach(exp => {
+                exp.cells.forEach(cell => {
+                    const gradient = ctx.createRadialGradient(
+                        cell.x * CELL_SIZE + CELL_SIZE/2, cell.y * CELL_SIZE + CELL_SIZE/2, 0,
+                        cell.x * CELL_SIZE + CELL_SIZE/2, cell.y * CELL_SIZE + CELL_SIZE/2, CELL_SIZE
+                    );
+                    gradient.addColorStop(0, '#FFD700');
+                    gradient.addColorStop(0.5, '#FF6347');
+                    gradient.addColorStop(1, '#FF4500');
+                    ctx.fillStyle = gradient;
+                    ctx.fillRect(cell.x * CELL_SIZE, cell.y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+                });
+            });
+
+            gameState.bombs.forEach(bomb => {
+                const pulse = Math.sin(Date.now() / 150) * 3;
+                ctx.fillStyle = '#1a202c';
+                ctx.beginPath();
+                ctx.arc(bomb.x * CELL_SIZE + CELL_SIZE/2, bomb.y * CELL_SIZE + CELL_SIZE/2, BOMB_SIZE/2 + pulse, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = (bomb.timer - Date.now()) < 500 ? '#FF0000' : '#FFD700';
+                ctx.beginPath();
+                ctx.arc(bomb.x * CELL_SIZE + CELL_SIZE/2, bomb.y * CELL_SIZE + CELL_SIZE/2 - BOMB_SIZE/2, 3, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            for (const playerId in gameState.players) {
+                const player = gameState.players[playerId];
+                if (!player.alive) continue;
+
+                ctx.fillStyle = player.color;
+                ctx.beginPath();
+                ctx.arc(player.x * CELL_SIZE + CELL_SIZE/2, player.y * CELL_SIZE + CELL_SIZE/2, PLAYER_SIZE/2, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = 'white';
+                ctx.beginPath();
+                ctx.arc(player.x * CELL_SIZE + CELL_SIZE/2 - 8, player.y * CELL_SIZE + CELL_SIZE/2 - 5, 4, 0, Math.PI * 2);
+                ctx.arc(player.x * CELL_SIZE + CELL_SIZE/2 + 8, player.y * CELL_SIZE + CELL_SIZE/2 - 5, 4, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = 'black';
+                ctx.beginPath();
+                ctx.arc(player.x * CELL_SIZE + CELL_SIZE/2 - 8, player.y * CELL_SIZE + CELL_SIZE/2 - 5, 2, 0, Math.PI * 2);
+                ctx.arc(player.x * CELL_SIZE + CELL_SIZE/2 + 8, player.y * CELL_SIZE + CELL_SIZE/2 - 5, 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            if (gameState.winner !== null) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, canvas.height/2 - 60, canvas.width, 120);
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 48px Comic Sans MS';
+                ctx.textAlign = 'center';
+                
+                if (gameState.winner === 0) {
+                    ctx.fillText('DRAW!', canvas.width/2, canvas.height/2);
+                } else if (gameState.winner === myPlayerId) {
+                    ctx.fillText('YOU WIN! 🎉', canvas.width/2, canvas.height/2);
+                } else {
+                    ctx.fillText('YOU LOSE! 💀', canvas.width/2, canvas.height/2);
+                }
+                
+                ctx.font = '20px Comic Sans MS';
+                ctx.fillText('Press R to restart', canvas.width/2, canvas.height/2 + 40);
+            }
+        }
+
+        function gameLoop() {
+            if (!gameStarted) return;
+            updatePlayer();
+            updateBombs();
+            updateExplosions();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        window.addEventListener('beforeunload', () => {
+            if (myRoomCode) localStorage.removeItem(`room_${myRoomCode}`);
+            if (syncInterval) clearInterval(syncInterval);
+        });
+    </script>
+</body>
+</html>
